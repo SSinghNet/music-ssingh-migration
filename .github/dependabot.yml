@@ -7,6 +7,8 @@ updates:
     groups:
       gomod:
         patterns: ["*"]
+    ignore:
+      - dependency-name: github.com/dolthub/go-mysql-server
   - package-ecosystem: github-actions
     directory: /
     schedule:
