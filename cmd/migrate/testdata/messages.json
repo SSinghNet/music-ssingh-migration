@@ -1,0 +1,57 @@
+{
+  "7": {
+    "legacy_id": 7,
+    "name": "無罪モラトリアム \"Déluxe\" <3 & more",
+    "artists": ["椎名林檎 🎸"],
+    "release_date": "1999-02-24",
+    "score": 100,
+    "review": "Très bien 🎶 \\*really*",
+    "tags": [],
+    "created_at": "2023-12-31T23:59:59Z",
+    "updated_at": "2024-01-01T00:00:00Z"
+  },
+  "8": {
+    "legacy_id": 8,
+    "name": "Everything Null",
+    "artists": [],
+    "release_date": null,
+    "score": null,
+    "review": null,
+    "tags": [],
+    "created_at": "2024-07-01T00:30:00Z",
+    "updated_at": "2024-07-01T00:30:00Z"
+  },
+  "9": {
+    "legacy_id": 9,
+    "name": "Zero Score",
+    "artists": ["First Artist", "Björk"],
+    "release_date": "2024-02-29",
+    "score": null,
+    "review": null,
+    "tags": ["art rock"],
+    "created_at": "2024-07-01T12:00:00Z",
+    "updated_at": "2024-07-01T12:00:00Z"
+  },
+  "10": {
+    "legacy_id": 10,
+    "name": "Review Without Score",
+    "artists": ["Björk"],
+    "release_date": "2020-01-01",
+    "score": null,
+    "review": "Need to listen  \nagain",
+    "tags": [],
+    "created_at": "2024-07-02T12:00:00Z",
+    "updated_at": "2024-07-02T12:00:00Z"
+  },
+  "412": {
+    "legacy_id": 412,
+    "name": "Album Title",
+    "artists": ["First Artist", "Second Artist", "Björk"],
+    "release_date": "2023-05-12",
+    "score": 87,
+    "review": "Review **text**",
+    "tags": ["drum & bass", "art rock"],
+    "created_at": "2024-01-02T03:04:05Z",
+    "updated_at": "2024-02-03T04:05:06Z"
+  }
+}
