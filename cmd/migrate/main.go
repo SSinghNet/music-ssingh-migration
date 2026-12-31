@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -16,6 +17,8 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kgo"
 )
+
+var errInvalidBrokers = errors.New("KAFKA_BROKERS is not valid, expected host:port, separated by commas")
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -33,11 +36,16 @@ func main() {
 func run(ctx context.Context, args []string, getenv func(string) string, out io.Writer, opts ...kgo.Opt) error {
 	flags := flag.NewFlagSet("migrate", flag.ContinueOnError)
 	publish := flags.Bool("publish", false, "publish to Kafka instead of only printing a summary")
-	if err := flags.Parse(args); err != nil {
+	flags.SetOutput(io.Discard)
+	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+		flags.SetOutput(os.Stderr)
+		flags.Usage()
 		return err
+	} else if err != nil {
+		return errors.New("unexpected flag or flag value, only -publish is accepted")
 	}
 	if flags.NArg() > 0 {
-		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
+		return errors.New("unexpected argument, only -publish is accepted")
 	}
 	dsn := getenv("MYSQL_DSN")
 	if dsn == "" {
@@ -46,6 +54,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 	brokers := splitBrokers(getenv("KAFKA_BROKERS"))
 	if *publish && len(brokers) == 0 {
 		return errors.New("KAFKA_BROKERS is not set, and -publish needs it")
+	}
+	if *publish && slices.ContainsFunc(brokers, func(b string) bool { return strings.ContainsAny(b, "@(/") }) {
+		return errInvalidBrokers
 	}
 
 	albums, err := loadAlbums(ctx, dsn)
@@ -60,7 +71,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 
 	kafka, err := events.NewKafka(brokers, opts...)
 	if err != nil {
-		return fmt.Errorf("set up Kafka: %w", err)
+		return errInvalidBrokers
 	}
 	defer kafka.Close()
 	published, err := kafka.PublishAlbums(ctx, albums)
