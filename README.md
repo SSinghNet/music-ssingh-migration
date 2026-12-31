@@ -9,7 +9,7 @@ The message and its rules are specified in [legacy-migration.md](https://github.
 | Variable | Notes |
 | --- | --- |
 | `MYSQL_DSN` | `user:password@tcp(host:3306)/database`. An account with only `SELECT` is enough |
-| `KAFKA_BROKERS` | Comma-separated. Needed only with `-publish` |
+| `KAFKA_BROKERS` | Comma-separated `host:port`. Needed only with `-publish` |
 
 Without flags it is a dry run. It reads and converts every album, prints a summary and never connects to Kafka:
 

@@ -76,6 +76,15 @@ func withoutDSN(err error) error {
 	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
 		return errors.New("timed out")
 	}
+	if _, ok := errors.AsType[*net.DNSError](err); ok {
+		return errors.New("host or port not found")
+	}
+	if errors.Is(err, mysql.ErrNoTLS) {
+		return errors.New("server does not support TLS")
+	}
+	if errors.Is(err, context.Canceled) {
+		return errors.New("canceled")
+	}
 	return errors.New("no usable connection, check MYSQL_DSN")
 }
 

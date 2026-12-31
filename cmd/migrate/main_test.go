@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -247,8 +248,8 @@ func TestBadInvocationFailsWithoutShowingTheDSN(t *testing.T) {
 		{"malformed DSN", "someuser:hunter2@nonsense", "", nil, "MYSQL_DSN is not valid"},
 		{"DSN without an at sign", "someuser:hunter2 tcp(127.0.0.1:1)/somedatabase", "", nil, "MYSQL_DSN is not valid"},
 		{"DSN without a protocol", "someuser:hunter2@127.0.0.1(127.0.0.1:1)/somedatabase", "", nil, "MYSQL_DSN is not valid"},
-		{"password as host", "someuser@tcp(hunter2.invalid:1)/somedatabase", "", nil, "connect to MySQL"},
-		{"password as port", "someuser@tcp(127.0.0.1:hunter2)/somedatabase", "", nil, "connect to MySQL"},
+		{"password as host", "someuser@tcp(hunter2.invalid:1)/somedatabase", "", nil, "connect to MySQL: host or port not found"},
+		{"password as port", "someuser@tcp(127.0.0.1:hunter2)/somedatabase", "", nil, "connect to MySQL: host or port not found"},
 		{"password as socket", "someuser@unix(/hunter2)/somedatabase", "", nil, "connect to MySQL"},
 		{"unreachable MySQL", dsn, "", nil, "connect to MySQL: connection refused"},
 		{"publish without brokers", dsn, " , ", []string{"-publish"}, "KAFKA_BROKERS is not set"},
@@ -305,6 +306,38 @@ func TestCredentialsAsBrokersAreNotShown(t *testing.T) {
 	_, err := migrate(t, dsn, "someuser:hunter2", []string{"-publish"})
 	if err == nil || err.Error() != errInvalidBrokers.Error() {
 		t.Errorf("got error %v", err)
+	}
+}
+
+func TestBrokersWithoutHostAndPortAreRefusedBeforeReadingMySQL(t *testing.T) {
+	for _, brokers := range []string{
+		":1", "kafka.invalid", "kafka.invalid:", "kafka.invalid:port", "kafka.invalid:0", "kafka.invalid:65536", "[::1]", "::1",
+		"kafka.invalid:1, :1", "kafka.invalid:1,other.invalid", "some user:1", "someuser@kafka.invalid:1",
+	} {
+		out, err := migrate(t, "user@tcp(127.0.0.1:1)/music", brokers, []string{"-publish"})
+		if err == nil || err.Error() != errInvalidBrokers.Error() || out != "" {
+			t.Errorf("%q: got output %q and error %v", brokers, out, err)
+		}
+	}
+	for _, brokers := range []string{"kafka.invalid:1", "127.0.0.1:1, [::1]:1", "kafka.invalid:1,"} {
+		_, err := migrate(t, "user@tcp(127.0.0.1:1)/music", brokers, []string{"-publish"})
+		if err == nil || !strings.Contains(err.Error(), "connect to MySQL") {
+			t.Errorf("%q: got error %v", brokers, err)
+		}
+	}
+}
+
+func TestConnectionProblemsHaveTheirOwnText(t *testing.T) {
+	dsn := mysqltest.Start(t, seed)
+	_, err := migrate(t, dsn+"?tls=true", "", nil)
+	if err == nil || err.Error() != "connect to MySQL: server does not support TLS" {
+		t.Errorf("without TLS: got error %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err = run(ctx, nil, func(string) string { return dsn }, io.Discard)
+	if err == nil || err.Error() != "connect to MySQL: canceled" {
+		t.Errorf("canceled: got error %v", err)
 	}
 }
 
