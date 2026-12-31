@@ -5,6 +5,10 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
+	"flag"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -214,28 +218,100 @@ func TestInvalidAlbumStopsBeforePublishing(t *testing.T) {
 	}
 }
 
+func captureStderr(t *testing.T, fn func()) string {
+	t.Helper()
+	file, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	previous := os.Stderr
+	os.Stderr = file
+	defer func() { os.Stderr = previous }()
+	fn()
+	written, err := os.ReadFile(file.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(written)
+}
+
 func TestBadInvocationFailsWithoutShowingTheDSN(t *testing.T) {
-	const dsn = "user:hunter2@tcp(127.0.0.1:1)/music"
+	const dsn = "someuser:hunter2@tcp(127.0.0.1:1)/somedatabase"
 	tests := []struct {
 		name, dsn, brokers string
 		args               []string
 		want               string
 	}{
 		{"no DSN", "", "", nil, "MYSQL_DSN is not set"},
-		{"malformed DSN", "user:hunter2@nonsense", "", nil, "MYSQL_DSN is not valid"},
-		{"unreachable MySQL", dsn, "", nil, "start read-only transaction"},
+		{"malformed DSN", "someuser:hunter2@nonsense", "", nil, "MYSQL_DSN is not valid"},
+		{"DSN without an at sign", "someuser:hunter2 tcp(127.0.0.1:1)/somedatabase", "", nil, "MYSQL_DSN is not valid"},
+		{"DSN without a protocol", "someuser:hunter2@127.0.0.1(127.0.0.1:1)/somedatabase", "", nil, "MYSQL_DSN is not valid"},
+		{"password as host", "someuser@tcp(hunter2.invalid:1)/somedatabase", "", nil, "connect to MySQL"},
+		{"password as port", "someuser@tcp(127.0.0.1:hunter2)/somedatabase", "", nil, "connect to MySQL"},
+		{"password as socket", "someuser@unix(/hunter2)/somedatabase", "", nil, "connect to MySQL"},
+		{"unreachable MySQL", dsn, "", nil, "connect to MySQL: connection refused"},
 		{"publish without brokers", dsn, " , ", []string{"-publish"}, "KAFKA_BROKERS is not set"},
+		{"DSN as brokers", dsn, dsn, []string{"-publish"}, "KAFKA_BROKERS is not valid"},
 		{"argument instead of flag", dsn, "", []string{"publish"}, "unexpected argument"},
+		{"DSN as argument", dsn, "", []string{dsn}, "unexpected argument"},
+		{"DSN as flag", dsn, "", []string{"-" + dsn}, "unexpected flag"},
+		{"DSN as unknown flag", dsn, "", []string{"--dsn=" + dsn}, "unexpected flag"},
+		{"DSN as flag value", dsn, "", []string{"-publish=" + dsn}, "unexpected flag"},
+		{"DSN after the flag", dsn, "", []string{"-publish", dsn}, "unexpected argument"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			out, err := migrate(t, tt.dsn, tt.brokers, tt.args)
+			var out string
+			var err error
+			stderr := captureStderr(t, func() { out, err = migrate(t, tt.dsn, tt.brokers, tt.args) })
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Fatalf("got error %v, want %q", err, tt.want)
+				t.Errorf("got error %v, want %q", err, tt.want)
 			}
-			if strings.Contains(out+err.Error(), "hunter2") {
-				t.Error("the DSN password was shown")
+			shown := out + stderr
+			if err != nil {
+				shown += err.Error()
+			}
+			for _, part := range []string{"someuser", "hunter2", "127.0.0.1", "somedatabase"} {
+				if strings.Contains(shown, part) {
+					t.Errorf("%q from the DSN was shown in %q", part, shown)
+				}
 			}
 		})
+	}
+}
+
+func TestRejectedByMySQLFailsWithoutShowingTheDSN(t *testing.T) {
+	dsn := mysqltest.Start(t, seed)
+	for _, wrong := range []string{
+		strings.TrimSuffix(dsn, "music") + "hunter2",
+		dsn + "?hunter2=1",
+	} {
+		var out string
+		var err error
+		stderr := captureStderr(t, func() { out, err = migrate(t, wrong, "", nil) })
+		if err == nil || !strings.Contains(err.Error(), "MySQL error ") {
+			t.Errorf("got error %v", err)
+			continue
+		}
+		if strings.Contains(out+stderr+err.Error(), "hunter2") {
+			t.Errorf("part of the DSN was shown in %q", out+stderr+err.Error())
+		}
+	}
+}
+
+func TestCredentialsAsBrokersAreNotShown(t *testing.T) {
+	dsn := mysqltest.Start(t, seed)
+	_, err := migrate(t, dsn, "someuser:hunter2", []string{"-publish"})
+	if err == nil || err.Error() != errInvalidBrokers.Error() {
+		t.Errorf("got error %v", err)
+	}
+}
+
+func TestHelpShowsTheFlags(t *testing.T) {
+	var err error
+	stderr := captureStderr(t, func() { _, err = migrate(t, "", "", []string{"-h"}) })
+	if !errors.Is(err, flag.ErrHelp) || !strings.Contains(stderr, "-publish") {
+		t.Errorf("got error %v and %q", err, stderr)
 	}
 }

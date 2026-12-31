@@ -6,6 +6,8 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"net"
+	"syscall"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
@@ -34,9 +36,10 @@ type Album struct {
 
 func Open(dsn string) (*sql.DB, error) {
 	cfg, err := mysql.ParseDSN(dsn)
-	if err != nil {
+	if err != nil || (cfg.Net != "tcp" && cfg.Net != "unix") {
 		return nil, errors.New("MYSQL_DSN is not valid, expected user:password@tcp(host:port)/database")
 	}
+	cfg.Logger = &mysql.NopLogger{}
 	cfg.ParseTime = true
 	cfg.Loc = time.UTC
 	if cfg.Timeout == 0 {
@@ -56,24 +59,44 @@ func Open(dsn string) (*sql.DB, error) {
 	return sql.OpenDB(connector), nil
 }
 
+func withoutServerMessage(err error) error {
+	if mysqlErr, ok := errors.AsType[*mysql.MySQLError](err); ok {
+		return fmt.Errorf("MySQL error %d", mysqlErr.Number)
+	}
+	return err
+}
+
+func withoutDSN(err error) error {
+	if _, ok := errors.AsType[*mysql.MySQLError](err); ok {
+		return withoutServerMessage(err)
+	}
+	if errno, ok := errors.AsType[syscall.Errno](err); ok {
+		return errno
+	}
+	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
+		return errors.New("timed out")
+	}
+	return errors.New("no usable connection, check MYSQL_DSN")
+}
+
 func ReadAlbums(ctx context.Context, db *sql.DB) ([]Album, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
-		return nil, fmt.Errorf("start read-only transaction: %w", err)
+		return nil, fmt.Errorf("connect to MySQL: %w", withoutDSN(err))
 	}
 	defer tx.Rollback()
 
 	albums, err := readAlbumRows(ctx, tx)
 	if err != nil {
-		return nil, fmt.Errorf("read albums: %w", err)
+		return nil, fmt.Errorf("read albums: %w", withoutServerMessage(err))
 	}
 	artists, err := readNames(ctx, tx, artistsSQL)
 	if err != nil {
-		return nil, fmt.Errorf("read artists: %w", err)
+		return nil, fmt.Errorf("read artists: %w", withoutServerMessage(err))
 	}
 	tags, err := readNames(ctx, tx, tagsSQL)
 	if err != nil {
-		return nil, fmt.Errorf("read tags: %w", err)
+		return nil, fmt.Errorf("read tags: %w", withoutServerMessage(err))
 	}
 	for i := range albums {
 		albums[i].Artists = artists[albums[i].ID]
