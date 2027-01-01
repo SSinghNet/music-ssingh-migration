@@ -6,9 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/signal"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -55,7 +57,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 	if *publish && len(brokers) == 0 {
 		return errors.New("KAFKA_BROKERS is not set, and -publish needs it")
 	}
-	if *publish && slices.ContainsFunc(brokers, func(b string) bool { return strings.ContainsAny(b, "@(/") }) {
+	if *publish && slices.ContainsFunc(brokers, func(b string) bool { return !isHostAndPort(b) }) {
 		return errInvalidBrokers
 	}
 
@@ -80,6 +82,15 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 	}
 	fmt.Fprintf(out, "published %d albums to %s\n", published, events.TopicLegacyAlbums)
 	return nil
+}
+
+func isHostAndPort(broker string) bool {
+	host, port, err := net.SplitHostPort(broker)
+	if err != nil || host == "" || strings.ContainsAny(host, "@(/ ") {
+		return false
+	}
+	number, err := strconv.ParseUint(port, 10, 16)
+	return err == nil && number > 0
 }
 
 func splitBrokers(list string) []string {
