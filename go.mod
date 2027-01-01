@@ -2,6 +2,8 @@ module github.com/SSinghNet/music-ssingh-migration
 
 go 1.26.0
 
+toolchain go1.27.5
+
 require (
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.3
 	github.com/dolthub/go-mysql-server v0.20.0
